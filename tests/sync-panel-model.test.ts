@@ -258,3 +258,36 @@ describe("formatBytes", () => {
 		expect(formatBytes(-1)).toBe("—");
 	});
 });
+
+describe("buildSyncPanelViewModel with sync off on this device", () => {
+	it("offers only the switch that turns it back on", () => {
+		const model = buildSyncPanelViewModel(
+			event({ state: "conflict", message: "2 conflicting files" }),
+			[],
+			0,
+			60_000,
+			false,
+			"ready",
+			false,
+			false
+		);
+		expect(model.headline).toBe("⏸ sync off");
+		expect(model.primaryAction).toBe("enableOnDevice");
+		expect(model.nextSyncText).toContain("off on this device");
+	});
+
+	it("still reports the last round, so the panel isn't blank", () => {
+		const model = buildSyncPanelViewModel(
+			event({ state: "idle", lastSyncAt: 0 }),
+			[{ at: 0, outcome: "synced" as const, message: null }],
+			0,
+			null,
+			false,
+			"ready",
+			false,
+			false
+		);
+		expect(model.lastRound?.label).toBe("✓ Synced");
+		expect(model.primaryAction).toBe("enableOnDevice");
+	});
+});

@@ -100,6 +100,9 @@ export interface HalyardSyncSettings extends ScheduleOptions {
 	 */
 	autoMergeOverlappingEdits: boolean;
 	autoSyncPaused: boolean;
+	/** Off for this client only: no automatic and no manual sync. Lives in this
+	 * plugin's own data.json, which never travels to other devices. */
+	syncEnabledOnDevice: boolean;
 	lastSyncAt: number | null;
 	/** Rolling history of recent sync outcomes (see SyncOrchestrator.history). */
 	syncHistory: SyncHistoryEntry[];
@@ -136,6 +139,7 @@ export function defaultSettings(isMobile: boolean): HalyardSyncSettings {
 		conflictStrategy: DEFAULT_CONFLICT_STRATEGY,
 		autoMergeOverlappingEdits: false,
 		autoSyncPaused: false,
+		syncEnabledOnDevice: true,
 		lastSyncAt: null,
 		syncHistory: [],
 		networkTimeoutSeconds: 30,
@@ -179,6 +183,7 @@ type BoundKey =
 	| "networkTimeoutSeconds"
 	| "verboseNetworkLogging"
 	| "autoSyncPaused"
+	| "syncEnabledOnDevice"
 	| "conflictStrategy"
 	| "autoMergeOverlappingEdits"
 	| "syncOnStartup"
@@ -253,6 +258,9 @@ export class HalyardSyncSettingTab extends PluginSettingTab {
 			// so this goes through the plugin rather than writing the field.
 			case "autoSyncPaused":
 				await this.plugin.setAutoSyncPaused(Boolean(value));
+				return;
+			case "syncEnabledOnDevice":
+				await this.plugin.setSyncEnabledOnDevice(Boolean(value));
 				return;
 			case "conflictStrategy": {
 				const strategy = value as ConflictStrategyName;
@@ -859,6 +867,14 @@ export class HalyardSyncSettingTab extends PluginSettingTab {
 
 	private syncItems(): SettingGroupItem[] {
 		const items: SettingGroupItem[] = [
+			{
+				name: "Sync on this device",
+				desc:
+					"Turn syncing off for this client alone: nothing is pulled, pushed " +
+					"or committed here, automatic or manual, until you turn it back on. " +
+					"The setting stays on this device.",
+				control: { type: "toggle", key: "syncEnabledOnDevice" },
+			},
 			{
 				name: "Auto-sync paused",
 				desc:

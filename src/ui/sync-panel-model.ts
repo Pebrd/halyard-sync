@@ -150,7 +150,7 @@ export interface SyncPanelViewModel {
 	 * ONLY conflict resolution, an incomplete setup offers ONLY the wizard —
 	 * neither ever shows alongside "sync now" — see `main.ts`'s
 	 * `setupRibbonIcon`. */
-	primaryAction: "sync" | "resolveConflict" | "clearExternalWriteBlock" | "setup";
+	primaryAction: "sync" | "resolveConflict" | "clearExternalWriteBlock" | "setup" | "enableOnDevice";
 	/** Only meaningful when `primaryAction` is "setup" — distinguishes
 	 * "never started" from "started but never finished" wording. */
 	setupButtonText: "Run setup wizard" | "Continue setup";
@@ -166,9 +166,10 @@ export function buildSyncPanelViewModel(
 	nextFireAt: number | null,
 	isPaused: boolean,
 	setupState: SetupState,
-	hasExternalWriteBlock = false
+	hasExternalWriteBlock = false,
+	syncEnabledOnDevice = true
 ): SyncPanelViewModel {
-	const view = statusBarView(event, now, isPaused, setupState);
+	const view = statusBarView(event, now, isPaused, setupState, !syncEnabledOnDevice);
 	const syncing =
 		event.state === "external-write" ||
 		event.state === "staging" ||
@@ -178,13 +179,15 @@ export function buildSyncPanelViewModel(
 	const ordered = [...history].reverse();
 	const latest = ordered[0];
 	const primaryAction =
-		setupState !== "ready"
-			? "setup"
-			: event.state === "conflict"
-				? "resolveConflict"
-				: hasExternalWriteBlock
-					? "clearExternalWriteBlock"
-					: "sync";
+		!syncEnabledOnDevice
+			? "enableOnDevice"
+			: setupState !== "ready"
+				? "setup"
+				: event.state === "conflict"
+					? "resolveConflict"
+					: hasExternalWriteBlock
+						? "clearExternalWriteBlock"
+						: "sync";
 	return {
 		headline: view.text,
 		detail: view.tooltip,
@@ -203,7 +206,9 @@ export function buildSyncPanelViewModel(
 			},
 		primaryAction,
 		setupButtonText: setupState === "incomplete" ? "Continue setup" : "Run setup wizard",
-		nextSyncText: formatNextSync(nextFireAt, isPaused, now),
+		nextSyncText: !syncEnabledOnDevice
+			? "Sync is off on this device. Nothing is pulled or pushed here."
+			: formatNextSync(nextFireAt, isPaused, now),
 		// The header above already IS the latest round; repeating it as the
 		// first row of "recent activity" wasted a fifth of the list on the
 		// same event twice.

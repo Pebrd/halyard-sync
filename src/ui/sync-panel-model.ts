@@ -7,11 +7,79 @@
  * formatting logic unit-testable at all.
  */
 
-import type { SyncHistoryEntry, SyncStatusEvent } from "../sync/orchestrator";
+import type {
+	SyncHistoryEntry,
+	SyncPhaseTiming,
+	SyncState,
+	SyncStatusEvent,
+} from "../sync/orchestrator";
 import { HISTORY_OUTCOME_LABELS } from "./history-format";
 import { formatRelativeTime, statusBarView, type SetupState } from "./statusbar";
 
 const MAX_PANEL_HISTORY_ENTRIES = 5;
+
+/** What each state is called in a timing breakdown: the user-facing verb, not
+ * the internal name ("integrating" means nothing outside this codebase). */
+const PHASE_LABELS: Record<SyncState, string> = {
+	idle: "idle",
+	staging: "staging",
+	fetching: "fetch",
+	integrating: "merge",
+	pushing: "push",
+	conflict: "conflict",
+	error: "error",
+	blocked: "blocked",
+	locked: "locked",
+	"external-write": "vault write",
+};
+
+/**
+ * A wall-clock span as the shortest string that still reads as a measurement:
+ * `450ms`, `4.2s`, `38s`, `1m 20s`. Sub-second precision only while the
+ * fraction matters — "1m 20.3s" is noise.
+ */
+export function formatDuration(ms: number): string {
+	if (!Number.isFinite(ms) || ms < 0) return "—";
+	if (ms < 1000) return `${Math.round(ms)}ms`;
+	const seconds = ms / 1000;
+	if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)}s`;
+	const minutes = Math.floor(seconds / 60);
+	const rest = Math.round(seconds - minutes * 60);
+	return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
+}
+
+/**
+ * The phase breakdown line (`fetch 2.1s · staging 8.0s · push 4.9s`). Phases
+ * under 100ms are dropped: they're rounding noise, and a list of them buries
+ * the one phase that actually costs something. Null when nothing survives,
+ * which the renderer shows as no line at all.
+ */
+export function formatPhaseTimings(phases: readonly SyncPhaseTiming[] | undefined): string | null {
+	if (phases === undefined || phases.length === 0) return null;
+	const parts = phases
+		.filter((phase) => phase.ms >= 100)
+		.map((phase) => `${PHASE_LABELS[phase.state]} ${formatDuration(phase.ms)}`);
+	return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/** The most recent round, as the panel's "last round" block shows it. */
+export interface SyncPanelLastRound {
+	label: string;
+	when: string;
+	/** Null for entries recorded outside a sync round (a conflict
+	 * resolution), which have no duration to report. */
+	duration: string | null;
+	phases: string | null;
+	message: string | null;
+}
+
+function formatHistoryRow(entry: SyncHistoryEntry, now: number): SyncPanelHistoryRow {
+	return {
+		label: HISTORY_OUTCOME_LABELS[entry.outcome],
+		when: `${new Date(entry.at).toLocaleString()} (${formatRelativeTime(entry.at, now)})`,
+		message: entry.message,
+	};
+}
 
 /**
  * Pure "next automatic sync" line. `nextFireAt` is the scheduler's estimate
@@ -40,6 +108,8 @@ export interface SyncPanelViewModel {
 	headline: string;
 	detail: string;
 	syncing: boolean;
+	/** The round that just finished, or null when nothing has run yet. */
+	lastRound: SyncPanelLastRound | null;
 	/** Mirrors the ribbon's left-click convention: conflicted state offers
 	 * ONLY conflict resolution, an incomplete setup offers ONLY the wizard —
 	 * neither ever shows alongside "sync now" — see `main.ts`'s
@@ -70,6 +140,7 @@ export function buildSyncPanelViewModel(
 		event.state === "integrating" ||
 		event.state === "pushing";
 	const ordered = [...history].reverse();
+	const latest = ordered[0];
 	const primaryAction =
 		setupState !== "ready"
 			? "setup"
@@ -82,14 +153,17 @@ export function buildSyncPanelViewModel(
 		headline: view.text,
 		detail: view.tooltip,
 		syncing,
+		lastRound: latest === undefined
+			? null
+			: {
+				...formatHistoryRow(latest, now),
+				duration: latest.durationMs === undefined ? null : formatDuration(latest.durationMs),
+				phases: formatPhaseTimings(latest.phases),
+			},
 		primaryAction,
 		setupButtonText: setupState === "incomplete" ? "Continue setup" : "Run setup wizard",
 		nextSyncText: formatNextSync(nextFireAt, isPaused, now),
-		recentHistory: ordered.slice(0, MAX_PANEL_HISTORY_ENTRIES).map((entry) => ({
-			label: HISTORY_OUTCOME_LABELS[entry.outcome],
-			when: `${new Date(entry.at).toLocaleString()} (${formatRelativeTime(entry.at, now)})`,
-			message: entry.message,
-		})),
+		recentHistory: ordered.slice(0, MAX_PANEL_HISTORY_ENTRIES).map((entry) => formatHistoryRow(entry, now)),
 		hasMoreHistory: ordered.length > MAX_PANEL_HISTORY_ENTRIES,
 	};
 }

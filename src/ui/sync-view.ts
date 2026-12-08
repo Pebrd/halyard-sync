@@ -11,14 +11,14 @@
  * (obsidian-import-free, unit-tested); see that file's header comment for why.
  */
 
-import { ItemView, Notice, Setting, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, Platform, Setting, type WorkspaceLeaf } from "obsidian";
 import { HALYARD_SYNC_ICON_ID } from "./icon";
 import { SyncHistoryModal } from "./modals";
 import {
 	buildActiveNoteGitDetailsViewModel,
 	type ActiveNoteGitDetailsPanelState,
 } from "./active-note-git-details";
-import { buildSyncPanelViewModel } from "./sync-panel-model";
+import { buildSyncPanelViewModel, type SyncPanelLastRound } from "./sync-panel-model";
 import type HalyardSyncPlugin from "../main";
 
 export const HALYARD_SYNC_VIEW_TYPE = "halyard-sync-panel";
@@ -146,10 +146,30 @@ export class HalyardSyncView extends ItemView {
 		}
 	}
 
+	/** The last finished round: duration first, then where the time went. On
+	 * mobile this is the only honest progress signal the plugin has — there is
+	 * no status bar, and a spinner that lasts a minute says nothing. */
+	private renderLastRound(container: HTMLElement, round: SyncPanelLastRound): void {
+		const section = container.createDiv({ cls: "halyard-sync-last-round" });
+		section.createDiv({ text: round.label, cls: "halyard-sync-last-round-label" });
+		if (round.duration !== null) {
+			section.createDiv({ text: round.duration, cls: "halyard-sync-last-round-duration" });
+		}
+		section.createDiv({ text: round.when, cls: "halyard-sync-last-round-when" });
+		if (round.phases !== null) {
+			section.createDiv({ text: round.phases, cls: "halyard-sync-last-round-phases" });
+		}
+	}
+
 	private render(): void {
 		const container = this.contentEl;
 		container.empty();
 		container.addClass("halyard-sync-view");
+		// Mobile drops this panel into the drawer that also holds Files,
+		// Search and Tags: same view, thumb-sized targets and no dense
+		// sections. See styles.css's `.is-mobile` block.
+		const compact = Platform.isMobile;
+		if (compact) container.addClass("is-mobile");
 
 		const model = buildSyncPanelViewModel(
 			this.plugin.orchestrator.status,
@@ -163,7 +183,8 @@ export class HalyardSyncView extends ItemView {
 
 		container.createEl("h3", { text: model.headline });
 		container.createEl("p", { text: model.detail, cls: "halyard-sync-view-detail" });
-		this.renderActiveNoteGitDetails(container);
+		if (model.lastRound !== null) this.renderLastRound(container, model.lastRound);
+		if (!compact) this.renderActiveNoteGitDetails(container);
 
 		if (model.primaryAction === "setup") {
 			// Nothing to sync/resolve/schedule yet — a "Sync now" button here

@@ -147,4 +147,18 @@ describe("statusBarView", () => {
 		expect(view.text).toBe("⚙ finish setup");
 		expect(view.tooltip).toContain("continue the wizard");
 	});
+
+	it("says sync is off on this device before any run state", () => {
+		// A device with sync off must not advertise "✓ 3m ago" or "⚠ conflict":
+		// nothing here can move, and the last run of another machine is noise.
+		const view = statusBarView(
+			event({ state: "conflict", lastSyncAt: 0, message: "2 conflicting files" }),
+			3 * 60_000,
+			false,
+			"ready",
+			true
+		);
+		expect(view.text).toBe("⏸ sync off");
+		expect(view.tooltip).toContain("off on this device");
+	});
 });

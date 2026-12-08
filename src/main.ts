@@ -252,7 +252,7 @@ export default class HalyardSyncPlugin extends Plugin {
 			getLastSyncAt: () => this.settings.lastSyncAt,
 			registerInterval: (id) => this.registerInterval(id),
 		});
-		if (this.settings.autoSyncPaused) this.scheduler.pause();
+		if (this.settings.autoSyncPaused || !this.settings.syncEnabledOnDevice) this.scheduler.pause();
 
 		this.registerDomEvent(document, "visibilitychange", () => {
 			this.scheduler.handleVisibilityChange(!document.hidden);
@@ -339,7 +339,13 @@ export default class HalyardSyncPlugin extends Plugin {
 
 		const updateRibbon = () => {
 			const status = this.orchestrator.status;
-			const view = statusBarView(status, Date.now(), this.settings.autoSyncPaused, this.setupState());
+			const view = statusBarView(
+				status,
+				Date.now(),
+				this.settings.autoSyncPaused,
+				this.setupState(),
+				!this.settings.syncEnabledOnDevice
+			);
 			ribbonEl.setAttribute("aria-label", `Halyard Sync: ${view.tooltip}`);
 			ribbonEl.toggleClass("halyard-sync-ribbon-attention", status.state === "conflict");
 			ribbonEl.toggleClass(
@@ -1152,10 +1158,15 @@ export default class HalyardSyncPlugin extends Plugin {
 	}
 
 	private requestSync(reason: string): void {
+		if (!this.settings.syncEnabledOnDevice) return;
 		this.orchestrator.requestSync(reason);
 	}
 
 	syncNow(): void {
+		if (!this.settings.syncEnabledOnDevice) {
+			new Notice("Halyard Sync: sync is off on this device. Turn it on in settings or from the sync panel.");
+			return;
+		}
 		if (!this.isConfigured()) {
 			new Notice("Halyard Sync: not configured yet — opening the setup wizard.");
 			this.openSetupWizard();
@@ -1492,6 +1503,24 @@ export default class HalyardSyncPlugin extends Plugin {
 		await this.persist();
 	}
 
+	/** The "off on this device" switch: a hard stop, not a pause. While it is
+	 * off the scheduler stays paused and every manual path refuses too, so a
+	 * client that should never touch the repo stays out of it. */
+	async setSyncEnabledOnDevice(enabled: boolean): Promise<void> {
+		this.settings.syncEnabledOnDevice = enabled;
+		if (enabled) {
+			// Honour the pause flag independently: turning sync back on here
+			// shouldn't silently restart auto-sync for someone who had paused it.
+			if (!this.settings.autoSyncPaused) this.scheduler.resume();
+			this.statusBar?.refresh();
+			this.requestSync("manual");
+		} else {
+			this.scheduler.pause();
+			this.statusBar?.refresh();
+		}
+		await this.persist();
+	}
+
 	// -- Startup & commands ---------------------------------------------------
 
 	private async startAfterLayoutReady(): Promise<void> {
@@ -1534,6 +1563,11 @@ export default class HalyardSyncPlugin extends Plugin {
 			id: "sync-now",
 			name: "Sync now",
 			callback: () => this.syncNow(),
+		});
+		this.addCommand({
+			id: "toggle-sync-on-this-device",
+			name: "Turn sync on or off for this device",
+			callback: () => void this.setSyncEnabledOnDevice(!this.settings.syncEnabledOnDevice),
 		});
 		this.addCommand({
 			id: "open-setup-wizard",

@@ -210,7 +210,8 @@ export class HalyardSyncView extends ItemView {
 			this.plugin.scheduler.nextFireAt,
 			this.plugin.settings.autoSyncPaused,
 			this.plugin.setupState(),
-			this.plugin.orchestrator.hasExternalWriteBlock
+			this.plugin.orchestrator.hasExternalWriteBlock,
+			this.plugin.settings.syncEnabledOnDevice
 		);
 
 		this.renderHeader(container, model);
@@ -236,6 +237,11 @@ export class HalyardSyncView extends ItemView {
 		} else if (model.primaryAction === "clearExternalWriteBlock") {
 			actions.createEl("button", { text: "Clear generated-write block", cls: "mod-warning" })
 				.onclick = () => void this.plugin.clearExternalWriteBlock();
+		} else if (model.primaryAction === "enableOnDevice") {
+			// Sync is off for this client. One button, and the explanation sits
+			// above it: turning it on here starts a sync immediately.
+			actions.createEl("button", { text: "Turn on for this device", cls: "mod-cta" })
+				.onclick = () => void this.plugin.setSyncEnabledOnDevice(true);
 		} else {
 			const button = actions.createEl("button", {
 				text: model.syncing ? "Syncing…" : "Sync now",

@@ -47,12 +47,21 @@ export function statusBarView(
 	event: SyncStatusEvent,
 	now: number,
 	isPaused = false,
-	setupState: SetupState = "ready"
+	setupState: SetupState = "ready",
+	isDeviceDisabled = false
 ): StatusBarView {
 	if (setupState === "unconfigured") {
 		return {
 			text: "⚙ set up Halyard Sync",
 			tooltip: "Not set up yet — click to run the setup wizard.",
+		};
+	}
+	// A device where sync is off says so before anything else: no state from
+	// the last run is meaningful when nothing here can move.
+	if (isDeviceDisabled) {
+		return {
+			text: "⏸ sync off",
+			tooltip: "Syncing is off on this device — click to open the sync panel.",
 		};
 	}
 	if (setupState === "incomplete") {

@@ -164,6 +164,9 @@ export default class HalyardSyncPlugin extends Plugin {
 	private readonly settingsLock = new AsyncLock();
 	readonly externalInteropVersion = 2 as const;
 	private unsubscribeRibbon: (() => void) | null = null;
+	/** Last state the ribbon saw, so mobile can react to the *edge* into a
+	 * conflict instead of on every status emission. See `setupRibbonIcon`. */
+	private wasConflicted = false;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -350,6 +353,16 @@ export default class HalyardSyncPlugin extends Plugin {
 					status.state === "integrating" ||
 					status.state === "pushing"
 			);
+			// Mobile has no status bar to notice a conflict in, and a conflict
+			// blocks every later sync — so bring the panel (which is where the
+			// fix lives) to the front on the edge into the state. On the edge
+			// only: this listener fires on every transition, and re-opening the
+			// drawer each time would fight whatever the user is doing.
+			const conflicted = status.state === "conflict";
+			if (Platform.isMobile && conflicted && !this.wasConflicted) {
+				this.app.workspace.onLayoutReady(() => void this.activateSyncView());
+			}
+			this.wasConflicted = conflicted;
 		};
 		updateRibbon();
 		this.unsubscribeRibbon = this.orchestrator.on(updateRibbon);

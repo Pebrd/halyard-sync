@@ -11,7 +11,14 @@
  */
 
 import { describeGitCryptLocked, describeUnsupportedFilters } from "../git/engine";
-import type { AheadBehind, ChangedFile, FilterCheckResult, MergeOutcome, RemoteRefInfo } from "../git/engine";
+import type {
+	AheadBehind,
+	ChangedFile,
+	FilterCheckResult,
+	MergeOutcome,
+	MirrorRefreshStats,
+	RemoteRefInfo,
+} from "../git/engine";
 import type { ExternalWriteBlock } from "../settings";
 import { AsyncLock } from "./async-lock";
 import type { ConflictResult, ConflictStrategyName } from "./conflicts";
@@ -93,6 +100,12 @@ export interface SyncHistoryEntry {
 	 * invisible from here, so a slow round reads as "push 22s", not as
 	 * "read 40 MB". */
 	phases?: SyncPhaseTiming[];
+	/** Bytes the change scan pulled through the adapter, how many files it had
+	 * to read to produce them, and how many it could trust from the stat alone.
+	 * Absent when the engine can't report it. */
+	bytesRead?: number;
+	filesRead?: number;
+	filesKept?: number;
 }
 
 /** One state's share of a sync round. Adjoining entries for the same state
@@ -123,6 +136,8 @@ export interface OrchestratorEngine {
 	aheadBehind(branch: string): Promise<AheadBehind>;
 	push(options?: { ref?: string; remoteRef?: string; force?: boolean }): Promise<unknown>;
 	getIgnoredChangedFiles?(): string[] | Promise<string[]>;
+	/** Cost of the last change scan (bytes through the adapter, files read). */
+	getRefreshStats?(): MirrorRefreshStats | null;
 }
 
 export interface ConflictStrategyRunner {
@@ -191,6 +206,8 @@ export class SyncOrchestrator {
 	/** State currently accruing time, and since when. */
 	private phaseState: SyncState | null = null;
 	private phaseEnteredAt = 0;
+	/** Cost of this run's change scan, captured right after staging. */
+	private scanStats: MirrorRefreshStats | null = null;
 
 	constructor(private readonly opts: OrchestratorOptions) {
 		this.historyEntries = (opts.initialHistory ?? []).slice(-MAX_SYNC_HISTORY_ENTRIES);
@@ -369,6 +386,7 @@ export class SyncOrchestrator {
 		this.runStartedAt = (this.opts.now ?? Date.now)();
 		this.phaseLog = [];
 		this.phaseState = null;
+		this.scanStats = null;
 		try {
 			let next: string | null = reason;
 			while (next !== null) {
@@ -381,6 +399,7 @@ export class SyncOrchestrator {
 			this.runStartedAt = null;
 			this.phaseLog = [];
 			this.phaseState = null;
+			this.scanStats = null;
 		}
 	}
 
@@ -480,6 +499,9 @@ export class SyncOrchestrator {
 			this.opts.deviceName?.() ?? "unknown device"
 		);
 		const committedOid = await engine.stageAndCommit(commitMessage, remotePolicyPatterns);
+		// Captured here, not later: the merge refreshes the mirror again and
+		// would overwrite the numbers that describe this round's scan.
+		this.scanStats = engine.getRefreshStats?.() ?? null;
 		this.ignoredPaths = (await engine.getIgnoredChangedFiles?.()) ?? [];
 
 		if (remoteUnchanged && committedOid === null && local === tracking) {
@@ -638,6 +660,11 @@ export class SyncOrchestrator {
 		const entry: SyncHistoryEntry = { at, outcome, message };
 		if (this.runStartedAt !== null) {
 			entry.durationMs = Math.max(0, at - this.runStartedAt);
+			if (this.scanStats !== null) {
+				entry.bytesRead = this.scanStats.bytesRead;
+				entry.filesRead = this.scanStats.read;
+				entry.filesKept = this.scanStats.kept;
+			}
 			// Snapshot the phase still accruing without closing it: the run
 			// loop keeps going after a failed round records its entry.
 			const phases = [...this.phaseLog];

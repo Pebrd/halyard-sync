@@ -418,7 +418,10 @@ export class VaultMirror {
 	 * pending deletions are forgotten, since callers rely on that to throw
 	 * away a git operation that failed before its flush.
 	 */
-	async refresh(adapter: DataAdapterLike, subtree = ""): Promise<{ read: number; kept: number; removed: number }> {
+	async refresh(
+		adapter: DataAdapterLike,
+		subtree = ""
+	): Promise<{ read: number; kept: number; removed: number; bytesRead: number }> {
 		const root = this.normalize(subtree);
 		const seen = new Set<string>([root]);
 		if (root === "") this.deletions.clear();
@@ -446,6 +449,10 @@ export class VaultMirror {
 
 		let read = 0;
 		let kept = 0;
+		/** Bytes actually pulled through the adapter. This is the number a
+		 * phone user cares about: each one is a bridge round trip, and the
+		 * point of the incremental refresh is to make it small. */
+		let bytesRead = 0;
 		for (let i = 0; i < files.length; i++) {
 			const p = files[i];
 			seen.add(p);
@@ -462,6 +469,7 @@ export class VaultMirror {
 				continue;
 			}
 			const buf = await adapter.readBinary(p === "" ? "/" : p);
+			bytesRead += buf.byteLength;
 			this.entries.set(p, {
 				kind: "file",
 				data: new Uint8Array(buf),
@@ -481,7 +489,7 @@ export class VaultMirror {
 			this.entries.delete(path);
 			removed++;
 		}
-		return { read, kept, removed };
+		return { read, kept, removed, bytesRead };
 	}
 
 	/** Read a single file out of `adapter` into memory (not marked dirty:

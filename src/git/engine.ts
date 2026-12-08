@@ -190,6 +190,16 @@ export interface ChangedFilesResult {
 	ignoredPaths: string[];
 }
 
+/** What the last incremental mirror refresh cost: files it had to read, files
+ * it could trust from the stat alone, and the bytes that went through the
+ * adapter to do it. */
+export interface MirrorRefreshStats {
+	read: number;
+	kept: number;
+	removed: number;
+	bytesRead: number;
+}
+
 export interface PluginPolicyMigrationResult {
 	/** New local commit, or null when a previous migration commit is awaiting push. */
 	commitOid: string | null;
@@ -637,6 +647,8 @@ export class GitEngine {
 	private repo: Libgit2Repository | null = null;
 	private closed = false;
 	private lastIgnoredPaths: string[] = [];
+	/** Cost of the most recent `getChangedFilesDetail` refresh, for the panel. */
+	private lastRefreshStats: MirrorRefreshStats | null = null;
 	private readonly pathHistoryCache = new Map<string, { headOid: string; result: LatestCommitForPath }>();
 
 	constructor(private readonly opts: GitEngineOptions) {
@@ -924,7 +936,7 @@ export class GitEngine {
 
 	async getChangedFilesDetail(additionalIgnorePatterns: readonly string[] = []): Promise<ChangedFilesResult> {
 		const repo = await this.ensureRepo();
-		await this.opts.mirror.refresh(this.opts.adapter);
+		this.lastRefreshStats = await this.opts.mirror.refresh(this.opts.adapter);
 		const entries = await repo.status();
 		const managedPolicy = await this.readTextFile(".gitignore");
 		const managedPatterns = managedPolicy === null
@@ -968,6 +980,11 @@ export class GitEngine {
 
 	getIgnoredChangedFiles(): string[] {
 		return [...this.lastIgnoredPaths];
+	}
+
+	/** What the last change scan cost in adapter reads. Null until one ran. */
+	getRefreshStats(): MirrorRefreshStats | null {
+		return this.lastRefreshStats;
 	}
 
 	/**

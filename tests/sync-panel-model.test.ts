@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildSyncPanelViewModel, formatDuration, formatNextSync, formatPhaseTimings } from "../src/ui/sync-panel-model";
+import {
+	buildSyncPanelViewModel,
+	formatBytes,
+	formatDuration,
+	formatNextSync,
+	formatPhaseTimings,
+} from "../src/ui/sync-panel-model";
 import type { SyncHistoryEntry, SyncStatusEvent } from "../src/sync/orchestrator";
 
 function event(partial: Partial<SyncStatusEvent>): SyncStatusEvent {
@@ -158,12 +164,18 @@ describe("buildSyncPanelViewModel", () => {
 					{ state: "staging", ms: 9_000 },
 					{ state: "pushing", ms: 4_800 },
 				],
+				bytesRead: 962_560,
+				filesRead: 12,
+				filesKept: 3_534,
 			},
 		];
 		const model = buildSyncPanelViewModel(event({}), history, 2_000, null, false, "ready");
 		expect(model.lastRound?.label).toBe("✓ Synced");
 		expect(model.lastRound?.duration).toBe("16s");
 		expect(model.lastRound?.phases).toBe("fetch 2.2s · staging 9.0s · push 4.8s");
+		expect(model.lastRound?.bytes).toBe("940 KB");
+		expect(model.lastRound?.readFiles).toBe(12);
+		expect(model.lastRound?.keptFiles).toBe(3_534);
 		expect(model.lastRound?.relative).not.toBe("");
 		// The same round is not repeated as the first list row.
 		expect(model.recentHistory).toHaveLength(0);
@@ -225,5 +237,24 @@ describe("formatPhaseTimings", () => {
 		expect(formatPhaseTimings(undefined)).toBeNull();
 		expect(formatPhaseTimings([])).toBeNull();
 		expect(formatPhaseTimings([{ state: "idle", ms: 5 }])).toBeNull();
+	});
+});
+
+describe("formatBytes", () => {
+	it("keeps bytes under a kilobyte", () => {
+		expect(formatBytes(0)).toBe("0 B");
+		expect(formatBytes(512)).toBe("512 B");
+	});
+
+	it("uses one decimal only for single-digit kilobytes and megabytes", () => {
+		expect(formatBytes(1024)).toBe("1.0 KB");
+		expect(formatBytes(48128)).toBe("47 KB");
+		expect(formatBytes(1468006)).toBe("1.4 MB");
+		expect(formatBytes(120 * 1024 * 1024)).toBe("120 MB");
+	});
+
+	it("refuses nonsense instead of printing NaN", () => {
+		expect(formatBytes(Number.NaN)).toBe("—");
+		expect(formatBytes(-1)).toBe("—");
 	});
 });

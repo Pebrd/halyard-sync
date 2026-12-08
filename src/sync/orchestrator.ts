@@ -506,6 +506,23 @@ export class SyncOrchestrator {
 		if (relation.state === "ahead" || relation.state === "diverged") {
 			this.setState("pushing");
 			await engine.push({ ref: branch });
+
+			// libgit2 reports a per-ref rejection through a `push_update_reference`
+			// callback this build does not register, so `push()` resolving means
+			// "the transfer ran", not "the branch moved". Read the tip back before
+			// claiming the round succeeded: a rejected push used to end in
+			// "synced" with the commit sitting only on this device.
+			const pushed = await engine.localRef(branch);
+			const advertised = await engine.listRemoteRef(branch);
+			if (pushed === null || advertised === null || advertised.oid !== pushed) {
+				const message =
+					`Push did not reach the remote — the branch there ` +
+					(advertised === null ? "does not exist" : "still points at an older commit") +
+					`. The commit is safe on this device; the next sync will retry.`;
+				this.setState("error", message);
+				this.recordHistory("error", message, now());
+				return;
+			}
 		}
 		await this.finishIdle(now(), this.ignoredMessage());
 	}

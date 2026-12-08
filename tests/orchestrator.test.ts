@@ -40,6 +40,9 @@ interface MockScenario {
 	/** Defaults to "main" — matches every existing test's `branch: () => "main"`,
 	 * so only tests that care about a mismatch need to override it. */
 	currentBranch?: string | null;
+	/** false simulates a push that libgit2 reports as sent while the remote
+	 * never moves (the per-ref rejection its callback would have reported). */
+	pushLanded?: boolean;
 }
 
 function makeEngine(scenario: MockScenario) {
@@ -102,6 +105,11 @@ function makeEngine(scenario: MockScenario) {
 		},
 		push: async () => {
 			calls.push("push");
+			// A real push moves the remote branch to the local tip, and the
+			// orchestrator now reads it back to confirm the round landed.
+			if (scenario.pushLanded !== false) {
+				scenario.remoteOid = scenario.localOid ?? scenario.commitOid ?? scenario.remoteOid;
+			}
 			return {};
 		},
 	};
@@ -204,6 +212,28 @@ describe("SyncOrchestrator decision table", () => {
 		expect(orchestrator.status.state).toBe("idle");
 		expect(calls).not.toContain("fetch"); // cheap ref check skipped it
 		expect(calls).toContain("push");
+	});
+
+	it("reports an error when the push never lands on the remote", async () => {
+		// libgit2 can report a per-ref rejection without failing the call, so a
+		// push that never moved the branch used to end in "synced" with the
+		// commit sitting only on this device.
+		const { orchestrator } = makeOrchestrator({
+			commitOid: "bbb",
+			remoteOid: "aaa",
+			trackingOid: "aaa",
+			localOid: "bbb",
+			aheadBehind: { state: "ahead", ahead: 1, behind: 0, approximate: false },
+			pushLanded: false,
+		});
+		orchestrator.requestSync("manual");
+		await drain(orchestrator);
+
+		expect(orchestrator.status.state).toBe("error");
+		expect(orchestrator.status.message).toContain("Push did not reach the remote");
+		expect(orchestrator.status.message).toContain("safe on this device");
+		const entry = orchestrator.history[orchestrator.history.length - 1];
+		expect(entry?.outcome).toBe("error");
 	});
 
 	it("remote moved + fast-forwardable -> fetch, ff, no push", async () => {

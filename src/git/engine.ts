@@ -943,8 +943,22 @@ export class GitEngine {
 			defaultIgnoresFor(this.opts.configDir, this.opts.ownDataPath)
 		);
 		const isIgnored = (path: string): boolean => ignoreFilter(path) || managedPolicyFilter(path);
+		// The plugin's own ignores — its `data.json`, workspace files — are none
+		// of the user's business: it skips them on purpose, every round. A
+		// "skipped ignored file" line for its own bookkeeping is noise in the
+		// panel and in every stored history entry, so only paths excluded by
+		// the user's globs or the repository policy get reported.
+		const ownIgnores = createIgnoreFilter(
+			[],
+			defaultIgnoresFor(this.opts.configDir, this.opts.ownDataPath)
+		);
 		const ignored = entries
-			.filter((e) => isIgnored(e.path) && classifyStatusEntry(e) !== null)
+			.filter(
+				(e) =>
+					isIgnored(e.path) &&
+					!ownIgnores(e.path) &&
+					classifyStatusEntry(e) !== null
+			)
 			.map((e) => e.path);
 		const filtered = entries.filter((e) => !isIgnored(e.path));
 		const changes = classifyStatusEntries(filtered);

@@ -68,6 +68,10 @@ export interface ConflictEngine {
 	push(options?: { ref?: string; remoteRef?: string; force?: boolean }): Promise<unknown>;
 	fetch(branch: string): Promise<unknown>;
 	hardResetToRemote(branch: string): Promise<string>;
+	/** Tip of a local branch, null when it doesn't exist. */
+	localRef(branch: string): Promise<string | null>;
+	/** Advertised tip of a branch on the remote, null when it isn't there. */
+	listRemoteRef(branch: string): Promise<{ ref: string; oid: string } | null>;
 }
 
 export type ConflictResult =
@@ -149,6 +153,28 @@ export class ConflictResolver {
 			ref: branch,
 			remoteRef: `refs/heads/${conflictBranch}`,
 		});
+
+		// ...and then verify it actually landed. libgit2 reports a per-ref
+		// rejection (non-fast-forward, refused by the host, shallow-clone
+		// push) through a `push_update_reference` callback this build does not
+		// register, so `push()` resolving means "the transfer ran", not "the
+		// ref exists". Without this check a silent rejection fell through to
+		// hardResetToRemote() below: the vault converged on the remote and the
+		// user's edits were left behind as an unreachable local commit.
+		const localTip = await this.opts.engine.localRef(branch);
+		const pushedTip = await this.opts.engine.listRemoteRef(conflictBranch);
+		if (localTip === null || pushedTip === null || pushedTip.oid !== localTip) {
+			return {
+				kind: "manual",
+				message:
+					`Could not push the conflict branch '${conflictBranch}' ` +
+					(pushedTip === null
+						? "(the remote does not have it). "
+						: "(the remote points at a different commit). ") +
+					"Nothing was reset — your edits are still in the vault. " +
+					"Check that the access token can write to this repository, then resolve again.",
+			};
+		}
 
 		let prUrl: string | undefined;
 		let degradedReason: string | null = null;

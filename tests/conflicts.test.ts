@@ -53,6 +53,10 @@ function makeResolver(overrides?: {
 	prResult?: { url: string } | null | Error;
 	token?: string | null;
 	failPush?: boolean;
+	/** false simulates the case this resolver now guards against: libgit2
+	 * reports the push as sent, but the remote never got the ref (a per-ref
+	 * rejection arrives through a callback this build doesn't register). */
+	pushLanded?: boolean;
 }): ResolverHarness {
 	const harness: ResolverHarness = {
 		resolver: undefined as unknown as ConflictResolver,
@@ -81,6 +85,13 @@ function makeResolver(overrides?: {
 				harness.calls.push("reset");
 				return "reset-oid";
 			},
+			// Not recorded in `calls`: these exist to verify the push, and the
+			// order assertions below are about transfer steps only.
+			localRef: async () => "local-oid",
+			listRemoteRef: async (branch) =>
+				overrides?.pushLanded === false
+					? null
+					: { ref: `refs/heads/${branch}`, oid: "local-oid" },
 		},
 		provider: () => ({
 			createPullRequest: async (params) => {
@@ -176,6 +187,25 @@ describe("ConflictResolver prBranch", () => {
 		);
 		expect(h.fetches).toHaveLength(0); // never even reached the fetch
 		expect(h.resets).toHaveLength(0); // never lose local commits
+	});
+
+	it("keeps the vault untouched when the push never reaches the remote", async () => {
+		// The rejection this guards against is invisible to libgit2's return
+		// code, so the resolver has to look for the branch afterwards. Before
+		// the check, this path converged the vault on the remote and left the
+		// user's edits as an unreachable local commit.
+		const h = makeResolver({ pushLanded: false });
+		const result = await h.resolver.apply("prBranch", ["a.md"]);
+
+		expect(result.kind).toBe("manual");
+		if (result.kind === "manual") {
+			expect(result.message).toContain("sync-conflict/desktop-a1b2-20260719-142305");
+			expect(result.message).toContain("still in the vault");
+		}
+		expect(h.pushes).toHaveLength(1);
+		expect(h.fetches).toHaveLength(0);
+		expect(h.resets).toHaveLength(0);
+		expect(h.prCalls).toHaveLength(0); // no PR for a branch that isn't there
 	});
 });
 

@@ -197,6 +197,10 @@ export default class HalyardSyncPlugin extends Plugin {
 				push: async (options) => (await this.getEngine()).push(options),
 				fetch: async (branch) => (await this.getEngine()).fetch(branch),
 				hardResetToRemote: async (branch) => (await this.getEngine()).hardResetToRemote(branch),
+				// Used to verify a conflict branch actually landed: libgit2
+				// doesn't surface per-ref push rejections (see the resolver).
+				localRef: async (branch) => (await this.getEngine()).localRef(branch),
+				listRemoteRef: async (branch) => (await this.getEngine()).listRemoteRef(branch),
 			},
 			provider: () => this.getProvider(),
 			getToken: () => this.getToken(),

@@ -85,6 +85,21 @@ export interface SyncHistoryEntry {
 	at: number;
 	outcome: SyncHistoryOutcome;
 	message: string | null;
+	/** Wall-clock length of the run this entry closes. Absent on entries
+	 * recorded outside a run (a conflict resolution, say). */
+	durationMs?: number;
+	/** Time spent in each state during that run, in entry order. This is the
+	 * only per-phase number the plugin has: the engine's own I/O cost is
+	 * invisible from here, so a slow round reads as "push 22s", not as
+	 * "read 40 MB". */
+	phases?: SyncPhaseTiming[];
+}
+
+/** One state's share of a sync round. Adjoining entries for the same state
+ * are merged, so a state re-entered mid-round appears once. */
+export interface SyncPhaseTiming {
+	state: SyncState;
+	ms: number;
 }
 
 /** Rolling history is capped, not paginated. */
@@ -165,6 +180,17 @@ export class SyncOrchestrator {
 	private externalWriteSyncRequested = false;
 	private readonly externalWriteLock = new AsyncLock();
 	private readonly externalWriteBlocks: Record<string, ExternalWriteBlock>;
+
+	/** Start of the run in flight, or null outside one. `setState` and
+	 * `recordHistory` both key off it, so a state change that isn't part of
+	 * a sync round (clearing a write block, resolving a conflict) leaves the
+	 * timing untouched. */
+	private runStartedAt: number | null = null;
+	/** Closed phases of the run in flight, oldest first. */
+	private phaseLog: SyncPhaseTiming[] = [];
+	/** State currently accruing time, and since when. */
+	private phaseState: SyncState | null = null;
+	private phaseEnteredAt = 0;
 
 	constructor(private readonly opts: OrchestratorOptions) {
 		this.historyEntries = (opts.initialHistory ?? []).slice(-MAX_SYNC_HISTORY_ENTRIES);
@@ -314,13 +340,35 @@ export class SyncOrchestrator {
 	}
 
 	private setState(state: SyncState, message: string | null = null): void {
+		if (this.runStartedAt !== null) {
+			const at = (this.opts.now ?? Date.now)();
+			if (this.phaseState !== null) {
+				this.pushPhase(this.phaseState, at - this.phaseEnteredAt);
+			}
+			this.phaseState = state;
+			this.phaseEnteredAt = at;
+		}
 		this.state = state;
 		this.message = message;
 		this.emit();
 	}
 
+	/** Appends a phase, merging into the previous entry when the state repeats
+	 * (a round re-enters `idle` between the two halves of a run). */
+	private pushPhase(state: SyncState, ms: number): void {
+		const last = this.phaseLog[this.phaseLog.length - 1];
+		if (last !== undefined && last.state === state) {
+			last.ms += Math.max(0, ms);
+			return;
+		}
+		this.phaseLog.push({ state, ms: Math.max(0, ms) });
+	}
+
 	private async runLoop(reason: string): Promise<void> {
 		this.running = true;
+		this.runStartedAt = (this.opts.now ?? Date.now)();
+		this.phaseLog = [];
+		this.phaseState = null;
 		try {
 			let next: string | null = reason;
 			while (next !== null) {
@@ -330,6 +378,9 @@ export class SyncOrchestrator {
 			}
 		} finally {
 			this.running = false;
+			this.runStartedAt = null;
+			this.phaseLog = [];
+			this.phaseState = null;
 		}
 	}
 
@@ -567,7 +618,21 @@ export class SyncOrchestrator {
 
 	/** Appends + caps the rolling history, then notifies the persistence hook. */
 	private recordHistory(outcome: SyncHistoryOutcome, message: string | null, at: number): void {
-		this.historyEntries.push({ at, outcome, message });
+		const entry: SyncHistoryEntry = { at, outcome, message };
+		if (this.runStartedAt !== null) {
+			entry.durationMs = Math.max(0, at - this.runStartedAt);
+			// Snapshot the phase still accruing without closing it: the run
+			// loop keeps going after a failed round records its entry.
+			const phases = [...this.phaseLog];
+			if (this.phaseState !== null) {
+				const open = Math.max(0, at - this.phaseEnteredAt);
+				if (open > 0) phases.push({ state: this.phaseState, ms: open });
+			}
+			// A clock that never moved (a test, a same-millisecond round)
+			// measured nothing; an all-zero breakdown is worse than no line.
+			if (phases.some((phase) => phase.ms > 0)) entry.phases = phases;
+		}
+		this.historyEntries.push(entry);
 		if (this.historyEntries.length > MAX_SYNC_HISTORY_ENTRIES) {
 			this.historyEntries.splice(0, this.historyEntries.length - MAX_SYNC_HISTORY_ENTRIES);
 		}

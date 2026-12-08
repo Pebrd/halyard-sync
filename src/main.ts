@@ -1163,9 +1163,20 @@ export default class HalyardSyncPlugin extends Plugin {
 		new SetupWizardModal(this.app, this).open();
 	}
 
-	/** Reveals the right-sidebar sync panel, creating it if it doesn't exist yet. */
+	/**
+	 * Reveals the sync panel in a sidebar, creating it if it doesn't exist yet.
+	 *
+	 * Mobile has no right split: the drawer (Files, Search, Tags, All
+	 * properties) is the only sidebar there, and asking for "right" opens
+	 * nothing at all. So the panel asks for the drawer on a phone and for the
+	 * right split on desktop — same view, same view type.
+	 */
 	async activateSyncView(): Promise<void> {
-		await this.app.workspace.ensureSideLeaf(HALYARD_SYNC_VIEW_TYPE, "right", { reveal: true });
+		await this.app.workspace.ensureSideLeaf(
+			HALYARD_SYNC_VIEW_TYPE,
+			Platform.isMobile ? "left" : "right",
+			{ reveal: true }
+		);
 	}
 
 	async openConflictModal(): Promise<void> {

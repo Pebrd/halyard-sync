@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSyncPanelViewModel, formatNextSync } from "../src/ui/sync-panel-model";
+import { buildSyncPanelViewModel, formatDuration, formatNextSync, formatPhaseTimings } from "../src/ui/sync-panel-model";
 import type { SyncHistoryEntry, SyncStatusEvent } from "../src/sync/orchestrator";
 
 function event(partial: Partial<SyncStatusEvent>): SyncStatusEvent {
@@ -135,5 +135,88 @@ describe("buildSyncPanelViewModel", () => {
 
 		const paused = buildSyncPanelViewModel(event({}), [], 0, 60_000, true, "ready");
 		expect(paused.nextSyncText).toBe("Auto-sync is paused.");
+	});
+
+	it("has no last round before the first sync lands", () => {
+		const model = buildSyncPanelViewModel(event({}), [], 0, null, false, "ready");
+		expect(model.lastRound).toBeNull();
+	});
+
+	it("reports the last round with its duration and phase breakdown", () => {
+		const history: SyncHistoryEntry[] = [
+			{
+				at: 1_000,
+				outcome: "synced",
+				message: null,
+				durationMs: 16_000,
+				phases: [
+					{ state: "fetching", ms: 2_200 },
+					{ state: "staging", ms: 9_000 },
+					{ state: "pushing", ms: 4_800 },
+				],
+			},
+		];
+		const model = buildSyncPanelViewModel(event({}), history, 2_000, null, false, "ready");
+		expect(model.lastRound?.label).toBe("✓ Synced");
+		expect(model.lastRound?.duration).toBe("16s");
+		expect(model.lastRound?.phases).toBe("fetch 2.2s · staging 9.0s · push 4.8s");
+	});
+
+	it("shows no duration for an entry recorded outside a sync round", () => {
+		const model = buildSyncPanelViewModel(
+			event({}),
+			[{ at: 5, outcome: "conflict-resolved", message: "discarded" }],
+			10,
+			null,
+			false,
+			"ready"
+		);
+		expect(model.lastRound?.duration).toBeNull();
+		expect(model.lastRound?.phases).toBeNull();
+	});
+});
+
+describe("formatDuration", () => {
+	it("keeps sub-second spans in milliseconds", () => {
+		expect(formatDuration(0)).toBe("0ms");
+		expect(formatDuration(449)).toBe("449ms");
+		expect(formatDuration(999)).toBe("999ms");
+	});
+
+	it("uses one decimal below ten seconds and whole seconds above", () => {
+		expect(formatDuration(1_000)).toBe("1.0s");
+		expect(formatDuration(4_230)).toBe("4.2s");
+		expect(formatDuration(12_400)).toBe("12s");
+		expect(formatDuration(38_600)).toBe("39s");
+	});
+
+	it("switches to minutes past a minute", () => {
+		expect(formatDuration(60_000)).toBe("1m");
+		expect(formatDuration(80_000)).toBe("1m 20s");
+		expect(formatDuration(125_000)).toBe("2m 5s");
+	});
+
+	it("refuses nonsense instead of printing NaN", () => {
+		expect(formatDuration(Number.NaN)).toBe("—");
+		expect(formatDuration(-1)).toBe("—");
+	});
+});
+
+describe("formatPhaseTimings", () => {
+	it("labels phases in user terms and drops noise under 100ms", () => {
+		expect(
+			formatPhaseTimings([
+				{ state: "fetching", ms: 2_100 },
+				{ state: "staging", ms: 8_000 },
+				{ state: "integrating", ms: 0.4 },
+				{ state: "pushing", ms: 4_900 },
+			])
+		).toBe("fetch 2.1s · staging 8.0s · push 4.9s");
+	});
+
+	it("returns null when there is nothing worth a line", () => {
+		expect(formatPhaseTimings(undefined)).toBeNull();
+		expect(formatPhaseTimings([])).toBeNull();
+		expect(formatPhaseTimings([{ state: "idle", ms: 5 }])).toBeNull();
 	});
 });

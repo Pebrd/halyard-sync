@@ -140,6 +140,72 @@
 	font-style: italic;
 }
 
+/* Last finished round (ui/sync-view.ts's renderLastRound): the number that
+   makes "it feels slow" measurable. Tabular figures so it doesn't jitter
+   while the value changes. */
+.halyard-sync-last-round {
+	margin: 0.5em 0 0.75em;
+	display: flex;
+	flex-direction: column;
+	gap: 0.1em;
+}
+
+.halyard-sync-last-round-label {
+	font-size: var(--font-ui-smaller);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.halyard-sync-last-round-duration {
+	font-size: 1.6em;
+	line-height: 1.1;
+	font-variant-numeric: tabular-nums;
+}
+
+.halyard-sync-last-round-when,
+.halyard-sync-last-round-phases {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Mobile: this view lands in the drawer next to Files, Search and Tags, so it
+   has to work one-handed at ~90vw. 44px is the smallest target that survives a
+   thumb; the hairline rows replace boxes that would eat the width. */
+.halyard-sync-view.is-mobile {
+	padding: 0 0.9em calc(0.9em + env(safe-area-inset-bottom));
+}
+
+.halyard-sync-view.is-mobile h3 {
+	font-size: 1.15em;
+	margin-bottom: 0.15em;
+}
+
+.halyard-sync-view.is-mobile button {
+	min-height: 44px;
+	min-width: 44px;
+}
+
+.halyard-sync-view.is-mobile .setting-item {
+	padding-top: 0.4em;
+	padding-bottom: 0.4em;
+	border-top: none;
+}
+
+.halyard-sync-view.is-mobile .halyard-sync-history-list li {
+	padding: 0.55em 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.halyard-sync-view.is-mobile .halyard-sync-history-list li:last-child {
+	border-bottom: none;
+}
+
+.halyard-sync-view.is-mobile .halyard-sync-last-round-duration {
+	font-size: 2em;
+}
+
 /* The git-crypt key-file picker is driven by a button, never shown directly
    (ui/modals.ts's attachGitCryptKeyImportButton). */
 .halyard-sync-hidden-file-input {

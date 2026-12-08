@@ -740,7 +740,7 @@ describe("SyncOrchestrator history recording", () => {
 		orchestrator.requestSync("interval");
 		await drain(orchestrator);
 
-		expect(orchestrator.history).toEqual([
+		expect(orchestrator.history).toMatchObject([
 			{ at: 1_700_000_000_000, outcome: "synced", message: null },
 		]);
 	});
@@ -756,7 +756,7 @@ describe("SyncOrchestrator history recording", () => {
 		orchestrator.requestSync("interval");
 		await drain(orchestrator);
 
-		expect(orchestrator.history).toEqual([
+		expect(orchestrator.history).toMatchObject([
 			{ at: 1_700_000_000_000, outcome: "error", message: "network unreachable" },
 		]);
 	});
@@ -784,7 +784,7 @@ describe("SyncOrchestrator history recording", () => {
 		expect(result).toBeNull();
 		expect(orchestrator.status.state).toBe("error");
 		const history = orchestrator.history;
-		expect(history[history.length - 1]).toEqual({
+		expect(history[history.length - 1]).toMatchObject({
 			at: 1_700_000_000_000,
 			outcome: "error",
 			message: "token revoked",
@@ -808,7 +808,7 @@ describe("SyncOrchestrator history recording", () => {
 		orchestrator.requestSync("interval");
 		await drain(orchestrator);
 
-		expect(orchestrator.history).toEqual([
+		expect(orchestrator.history).toMatchObject([
 			{ at: 1_700_000_000_000, outcome: "conflict-resolved", message: "pushed to branch" },
 		]);
 	});
@@ -850,7 +850,7 @@ describe("SyncOrchestrator history recording", () => {
 		orchestrator.requestSync("interval");
 		await drain(orchestrator);
 
-		expect(orchestrator.history).toEqual([
+		expect(orchestrator.history).toMatchObject([
 			seeded,
 			{ at: 1_700_000_000_000, outcome: "synced", message: null },
 		]);
@@ -865,9 +865,60 @@ describe("SyncOrchestrator history recording", () => {
 		await drain(orchestrator);
 
 		expect(snapshots).toHaveLength(1);
-		expect(snapshots[0]).toEqual([
+		expect(snapshots[0]).toMatchObject([
 			{ at: 1_700_000_000_000, outcome: "synced", message: null },
 		]);
+	});
+
+	it("times the round and breaks it down by phase", async () => {
+		// A clock that advances on every read: the orchestrator stamps each
+		// state change, so every phase gets a real, non-zero share.
+		let clock = 0;
+		const { orchestrator } = makeOrchestrator(
+			{
+				commitOid: "bbb",
+				remoteOid: "ccc",
+				trackingOid: "aaa",
+				localOid: "bbb",
+				aheadBehind: { state: "ahead", ahead: 1, behind: 0, approximate: false },
+			},
+			{ now: () => (clock += 250) }
+		);
+		orchestrator.requestSync("manual");
+		await drain(orchestrator);
+
+		const entry = orchestrator.history[orchestrator.history.length - 1];
+		expect(entry?.durationMs).toBeGreaterThan(0);
+		expect(entry?.phases?.length).toBeGreaterThan(0);
+		const total = (entry?.phases ?? []).reduce((sum, phase) => sum + phase.ms, 0);
+		// Phases account for the time inside states, never for more than the
+		// round itself.
+		expect(total).toBeLessThanOrEqual(entry?.durationMs ?? 0);
+		expect(entry?.phases?.map((phase) => phase.state)).toContain("pushing");
+	});
+
+	it("leaves the duration off an entry recorded outside a sync round", async () => {
+		// A conflict resolved from the modal is its own operation: there is no
+		// round to time, so the panel must print no duration instead of a zero.
+		const { conflicts, orchestrator } = makeOrchestrator(
+			{
+				commitOid: "bbb",
+				remoteOid: "ccc",
+				trackingOid: "aaa",
+				localOid: "bbb",
+				merge: { kind: "conflict", files: ["x.md"] },
+			},
+			{ strategy: "keepLocal", conflictResult: { kind: "manual", message: "paused" } }
+		);
+		orchestrator.requestSync("interval");
+		await drain(orchestrator);
+		conflicts.runner.apply = async () => ({ kind: "resolved", message: "discarded" });
+		await orchestrator.resolveConflict("discardLocal");
+
+		const entry = orchestrator.history[orchestrator.history.length - 1];
+		expect(entry?.outcome).toBe("conflict-resolved");
+		expect(entry?.durationMs).toBeUndefined();
+		expect(entry?.phases).toBeUndefined();
 	});
 });
 

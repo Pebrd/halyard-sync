@@ -750,6 +750,45 @@ describe.skipIf(factory === null)("GitEngine merge conflicts (real divergent his
 		await engine.close();
 		await partialEngine.close();
 	});
+
+	/**
+	 * Upstream issue #1 says fetch() flushes a stale mirror over an unsaved
+	 * edit before stageAndCommit() can see it. This walks exactly that
+	 * sequence: clone, edit without staging, another device pushes, fetch,
+	 * stage, merge. The edit survives — it keeps the local text through the
+	 * fetch, gets committed, and the merge reports a conflict instead of
+	 * overwriting it. It passes on main too, so the described mechanism is not
+	 * what loses the note; keeping it as the guard for this sequence anyway,
+	 * since the mirror's hydration path is what the perf branches rewrite.
+	 */
+	it("keeps an uncommitted edit when the remote moved before the sync (issue #1)", async () => {
+		const { server, seedDir, bareDir } = await setupSharedRemote("nota.md");
+		try {
+			const adapter = new MockAdapter();
+			const engine = await makeEngine(adapter, makeRealRequestUrl());
+			await engine.clone({ url: server.url });
+			expect(await adapter.read("nota.md")).toBe("base\n");
+
+			// Edited in Obsidian, nothing staged: the mirror still holds "base".
+			await adapter.write("nota.md", "local edit\n");
+
+			// Another device pushes to the same file, so the ref check sees the
+			// tip move and the round fetches before staging anything.
+			pushRemoteChange(seedDir, bareDir, "nota.md", "remote edit\n", "remote edit");
+			await engine.fetch("main");
+			expect(await adapter.read("nota.md")).toBe("local edit\n");
+
+			expect(await engine.stageAndCommit("vault sync: edit")).not.toBeNull();
+			expect(await engine.mergeUpstream("main")).toMatchObject({ kind: "conflict" });
+
+			// A conflict is parked on a branch, never written into the note.
+			expect(await adapter.read("nota.md")).toBe("local edit\n");
+
+			await engine.close();
+		} finally {
+			await server.close();
+		}
+	});
 });
 
 // ---------------------------------------------------------------------------

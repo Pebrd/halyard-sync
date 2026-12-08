@@ -112,8 +112,10 @@ describe("buildSyncPanelViewModel", () => {
 			message: null,
 		}));
 		const model = buildSyncPanelViewModel(event({}), history, 10_000, null, false, "ready");
+		// The newest entry is the header's last round, not a list row: the list
+		// starts at the one before it.
 		expect(model.recentHistory).toHaveLength(5);
-		expect(model.recentHistory[0].when).toContain(new Date(6000).toLocaleString());
+		expect(model.recentHistory[0].exact).toBe(new Date(5000).toLocaleString());
 		expect(model.hasMoreHistory).toBe(true);
 	});
 
@@ -123,10 +125,12 @@ describe("buildSyncPanelViewModel", () => {
 			{ at: 1000, outcome: "error", message: "oops" },
 		];
 		const model = buildSyncPanelViewModel(event({}), history, 10_000, null, false, "ready");
-		expect(model.recentHistory).toHaveLength(2);
+		expect(model.recentHistory).toHaveLength(1);
 		expect(model.hasMoreHistory).toBe(false);
-		expect(model.recentHistory[0].label).toBe("✗ Error");
-		expect(model.recentHistory[0].message).toBe("oops");
+		// Newest entry is the header; the list holds the one before it.
+		expect(model.lastRound?.label).toBe("✗ Error");
+		expect(model.lastRound?.message).toBe("oops");
+		expect(model.recentHistory[0].label).toBe("✓ Synced");
 	});
 
 	it("threads nextFireAt/isPaused through to nextSyncText", () => {
@@ -160,6 +164,9 @@ describe("buildSyncPanelViewModel", () => {
 		expect(model.lastRound?.label).toBe("✓ Synced");
 		expect(model.lastRound?.duration).toBe("16s");
 		expect(model.lastRound?.phases).toBe("fetch 2.2s · staging 9.0s · push 4.8s");
+		expect(model.lastRound?.relative).not.toBe("");
+		// The same round is not repeated as the first list row.
+		expect(model.recentHistory).toHaveLength(0);
 	});
 
 	it("shows no duration for an entry recorded outside a sync round", () => {

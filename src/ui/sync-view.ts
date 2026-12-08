@@ -18,7 +18,10 @@ import {
 	buildActiveNoteGitDetailsViewModel,
 	type ActiveNoteGitDetailsPanelState,
 } from "./active-note-git-details";
-import { buildSyncPanelViewModel, type SyncPanelLastRound } from "./sync-panel-model";
+import {
+	buildSyncPanelViewModel,
+	type SyncPanelViewModel,
+} from "./sync-panel-model";
 import type HalyardSyncPlugin from "../main";
 
 export const HALYARD_SYNC_VIEW_TYPE = "halyard-sync-panel";
@@ -146,19 +149,34 @@ export class HalyardSyncView extends ItemView {
 		}
 	}
 
-	/** The last finished round: duration first, then where the time went. On
-	 * mobile this is the only honest progress signal the plugin has — there is
-	 * no status bar, and a spinner that lasts a minute says nothing. */
-	private renderLastRound(container: HTMLElement, round: SyncPanelLastRound): void {
-		const section = container.createDiv({ cls: "halyard-sync-last-round" });
-		section.createDiv({ text: round.label, cls: "halyard-sync-last-round-label" });
-		if (round.duration !== null) {
-			section.createDiv({ text: round.duration, cls: "halyard-sync-last-round-duration" });
+	/** Header block: the state is the headline, the numbers support it. On
+	 * mobile this is the only progress signal the plugin has — there is no
+	 * status bar, and a spinner that lasts a minute says nothing. */
+	private renderHeader(container: HTMLElement, model: SyncPanelViewModel): void {
+		const header = container.createDiv({ cls: "halyard-sync-header" });
+		const titleRow = header.createDiv({ cls: "halyard-sync-title-row" });
+		titleRow.createEl("h3", { text: model.headline });
+		if (model.lastRound !== null) {
+			titleRow.createSpan({ text: model.lastRound.relative, cls: "halyard-sync-age" });
 		}
-		section.createDiv({ text: round.when, cls: "halyard-sync-last-round-when" });
-		if (round.phases !== null) {
-			section.createDiv({ text: round.phases, cls: "halyard-sync-last-round-phases" });
+
+		// Duration and phase breakdown on one line, under the state: a number
+		// that answers "where did the time go", not a number that shouts.
+		const meta: string[] = [];
+		if (model.lastRound?.duration != null) meta.push(model.lastRound.duration);
+		if (model.lastRound?.phases != null) meta.push(model.lastRound.phases);
+		if (meta.length > 0) {
+			header.createDiv({ text: meta.join(" · "), cls: "halyard-sync-meta" });
 		}
+
+		// The detail line is the status bar's tooltip: useful when it says what
+		// went wrong, noise when it repeats the headline. Keep it to errors and
+		// hand it a tooltip for the full text.
+		if (model.detail.length > 0 && model.detail !== model.headline) {
+			const detail = header.createDiv({ text: model.detail, cls: "halyard-sync-detail" });
+			detail.setAttribute("title", model.detail);
+		}
+		header.createDiv({ text: model.nextSyncText, cls: "halyard-sync-next-sync" });
 	}
 
 	private render(): void {
@@ -181,9 +199,7 @@ export class HalyardSyncView extends ItemView {
 			this.plugin.orchestrator.hasExternalWriteBlock
 		);
 
-		container.createEl("h3", { text: model.headline });
-		container.createEl("p", { text: model.detail, cls: "halyard-sync-view-detail" });
-		if (model.lastRound !== null) this.renderLastRound(container, model.lastRound);
+		this.renderHeader(container, model);
 		if (!compact) this.renderActiveNoteGitDetails(container);
 
 		if (model.primaryAction === "setup") {
@@ -199,50 +215,51 @@ export class HalyardSyncView extends ItemView {
 			return;
 		}
 
+		const actions = container.createDiv({ cls: "halyard-sync-actions" });
 		if (model.primaryAction === "resolveConflict") {
-			new Setting(container).addButton((btn) =>
-				btn
-					.setButtonText("Resolve conflict")
-					.setCta()
-					.onClick(() => void this.plugin.openConflictModal())
-				);
+			actions.createEl("button", { text: "Resolve conflict", cls: "mod-cta" }).onclick = () =>
+				void this.plugin.openConflictModal();
 		} else if (model.primaryAction === "clearExternalWriteBlock") {
-			new Setting(container).addButton((btn) =>
-				btn
-					.setButtonText("Clear generated-write block")
-					.setDestructive()
-					.onClick(() => void this.plugin.clearExternalWriteBlock())
-			);
+			actions.createEl("button", { text: "Clear generated-write block", cls: "mod-warning" })
+				.onclick = () => void this.plugin.clearExternalWriteBlock();
 		} else {
-			new Setting(container).addButton((btn) =>
-				btn
-					.setButtonText(model.syncing ? "Syncing…" : "Sync now")
-					.setCta()
-					.setDisabled(model.syncing)
-					.onClick(() => this.plugin.syncNow())
-			);
+			const button = actions.createEl("button", {
+				text: model.syncing ? "Syncing…" : "Sync now",
+				cls: "mod-cta",
+			});
+			button.disabled = model.syncing;
+			button.onclick = () => this.plugin.syncNow();
 		}
 
-		container.createEl("p", { text: model.nextSyncText, cls: "halyard-sync-view-next-sync" });
+		const sectionHead = container.createDiv({ cls: "halyard-sync-section-head" });
+		sectionHead.createSpan({ text: "Recent activity", cls: "halyard-sync-section-title" });
+		const viewAll = sectionHead.createEl("button", {
+			text: model.hasMoreHistory ? "View all" : "History",
+			cls: "halyard-sync-link-button",
+		});
+		viewAll.onclick = () =>
+			new SyncHistoryModal(this.app, this.plugin.orchestrator.history).open();
 
-		container.createEl("h4", { text: "Recent activity" });
 		if (model.recentHistory.length === 0) {
-			container.createEl("p", { text: "No syncs recorded yet." });
+			container.createDiv({
+				text: "No earlier rounds yet.",
+				cls: "halyard-sync-empty",
+			});
 			return;
 		}
 		const list = container.createEl("ul", { cls: "halyard-sync-history-list" });
 		for (const row of model.recentHistory) {
-			const item = list.createEl("li");
-			item.createEl("strong", { text: row.label });
-			item.createSpan({ text: ` — ${row.when}` });
+			const item = list.createEl("li", { cls: `is-${row.tone}` });
+			item.setAttribute("title", row.exact);
+			const line = item.createDiv({ cls: "halyard-sync-history-line" });
+			line.createSpan({ text: row.label, cls: "halyard-sync-history-label" });
+			if (row.duration !== null) {
+				line.createSpan({ text: row.duration, cls: "halyard-sync-history-duration" });
+			}
+			line.createSpan({ text: row.relative, cls: "halyard-sync-history-when" });
 			if (row.message !== null) {
 				item.createDiv({ text: row.message, cls: "halyard-sync-history-message" });
 			}
 		}
-		new Setting(container).addButton((btn) =>
-			btn
-				.setButtonText(model.hasMoreHistory ? "View full history" : "View history")
-				.onClick(() => new SyncHistoryModal(this.app, this.plugin.orchestrator.history).open())
-		);
 	}
 }

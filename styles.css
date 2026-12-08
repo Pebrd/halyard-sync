@@ -98,22 +98,158 @@
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 	margin-top: 0.2em;
+	/* Hangs under the label's first word, past the ✓/⚠ glyph: without an
+	   indent it reads like a separate entry instead of that round's detail. */
+	padding-left: 1.15em;
+	line-height: 1.35;
 }
 
-/* Right-sidebar sync panel (ui/sync-view.ts). */
+/* Right-sidebar sync panel (ui/sync-view.ts) — also the mobile drawer. */
 .halyard-sync-view {
 	padding: 0 0.5em;
 }
 
-.halyard-sync-view-detail {
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
+.halyard-sync-header {
+	display: flex;
+	flex-direction: column;
+	gap: 0.15em;
+	margin-bottom: 0.6em;
 }
 
-.halyard-sync-view-next-sync {
+/* State and age on one line: "✓ Synced" alone doesn't say how stale it is,
+   and the age alone doesn't say what happened. */
+.halyard-sync-title-row {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5em;
+}
+
+.halyard-sync-title-row h3 {
+	margin: 0;
+	font-size: 1.05em;
+	line-height: 1.2;
+}
+
+.halyard-sync-age {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Duration then breakdown: the measurement reads as a sentence, not a
+   billboard. Tabular figures so the numbers don't jitter between rounds. */
+.halyard-sync-meta {
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-	margin-top: -0.5em;
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.halyard-sync-detail {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.halyard-sync-next-sync {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.halyard-sync-actions {
+	margin: 0.4em 0 0.8em;
+}
+
+.halyard-sync-actions button {
+	width: 100%;
+}
+
+/* Section header: title on the left, a text-weight link on the right, so the
+   list isn't competing with a full-width button for the same job. */
+.halyard-sync-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5em;
+	padding-top: 0.6em;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.halyard-sync-section-title {
+	font-size: var(--font-ui-smaller);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+.halyard-sync-view .halyard-sync-link-button {
+	background: none;
+	box-shadow: none;
+	border: none;
+	padding: 0.2em 0.3em;
+	height: auto;
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+.halyard-sync-empty {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	padding: 0.4em 0;
+}
+
+/* One row per round: outcome, then duration and age in fixed, right-aligned
+   columns so the numbers line up between rows instead of floating. */
+.halyard-sync-history-line {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5em;
+}
+
+.halyard-sync-history-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.halyard-sync-history-duration {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	min-width: 3.4em;
+	text-align: right;
+}
+
+.halyard-sync-history-when {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	min-width: 4.5em;
+	text-align: right;
+}
+
+/* A list where a failed round looks exactly like a synced one has to be read
+   word by word. Colour carries the outcome; the icon in the label repeats it
+   for anyone who can't rely on colour. */
+.halyard-sync-history-list li.is-error .halyard-sync-history-label {
+	color: var(--text-error);
+}
+
+.halyard-sync-history-list li.is-warn .halyard-sync-history-label {
+	color: var(--text-warning);
+}
+
+.halyard-sync-history-list li.is-error .halyard-sync-history-message,
+.halyard-sync-history-list li.is-warn .halyard-sync-history-message {
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
 }
 
 /* Read-only active-note history section (ui/sync-view.ts). */
@@ -140,36 +276,6 @@
 	font-style: italic;
 }
 
-/* Last finished round (ui/sync-view.ts's renderLastRound): the number that
-   makes "it feels slow" measurable. Tabular figures so it doesn't jitter
-   while the value changes. */
-.halyard-sync-last-round {
-	margin: 0.5em 0 0.75em;
-	display: flex;
-	flex-direction: column;
-	gap: 0.1em;
-}
-
-.halyard-sync-last-round-label {
-	font-size: var(--font-ui-smaller);
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--text-muted);
-}
-
-.halyard-sync-last-round-duration {
-	font-size: 1.6em;
-	line-height: 1.1;
-	font-variant-numeric: tabular-nums;
-}
-
-.halyard-sync-last-round-when,
-.halyard-sync-last-round-phases {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
-}
-
 /* Mobile: this view lands in the drawer next to Files, Search and Tags, so it
    has to work one-handed at ~90vw. 44px is the smallest target that survives a
    thumb; the hairline rows replace boxes that would eat the width. */
@@ -177,24 +283,21 @@
 	padding: 0 0.9em calc(0.9em + env(safe-area-inset-bottom));
 }
 
-.halyard-sync-view.is-mobile h3 {
-	font-size: 1.15em;
-	margin-bottom: 0.15em;
+.halyard-sync-view.is-mobile .halyard-sync-title-row h3 {
+	font-size: 1.2em;
 }
 
-.halyard-sync-view.is-mobile button {
+.halyard-sync-view.is-mobile .halyard-sync-actions button {
 	min-height: 44px;
-	min-width: 44px;
 }
 
-.halyard-sync-view.is-mobile .setting-item {
-	padding-top: 0.4em;
-	padding-bottom: 0.4em;
-	border-top: none;
+.halyard-sync-view.is-mobile .halyard-sync-link-button {
+	min-height: 44px;
+	padding: 0 0.5em;
 }
 
 .halyard-sync-view.is-mobile .halyard-sync-history-list li {
-	padding: 0.55em 0;
+	padding: 0.6em 0;
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
@@ -202,8 +305,11 @@
 	border-bottom: none;
 }
 
-.halyard-sync-view.is-mobile .halyard-sync-last-round-duration {
-	font-size: 2em;
+.halyard-sync-view.is-mobile .halyard-sync-history-message {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
 }
 
 /* The git-crypt key-file picker is driven by a button, never shown directly

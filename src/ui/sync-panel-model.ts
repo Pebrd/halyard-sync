@@ -9,6 +9,7 @@
 
 import type {
 	SyncHistoryEntry,
+	SyncHistoryOutcome,
 	SyncPhaseTiming,
 	SyncState,
 	SyncStatusEvent,
@@ -62,11 +63,12 @@ export function formatPhaseTimings(phases: readonly SyncPhaseTiming[] | undefine
 	return parts.length === 0 ? null : parts.join(" · ");
 }
 
-/** The most recent round, as the panel's "last round" block shows it. */
+/** The most recent round, as the panel's header block shows it. */
 export interface SyncPanelLastRound {
 	label: string;
-	when: string;
-	/** Null for entries recorded outside a sync round (a conflict
+	/** "1m ago" — the header's own age, not the full stamped date. */
+	relative: string;
+	/** "11s", or null for entries recorded outside a sync round (a conflict
 	 * resolution), which have no duration to report. */
 	duration: string | null;
 	phases: string | null;
@@ -76,8 +78,11 @@ export interface SyncPanelLastRound {
 function formatHistoryRow(entry: SyncHistoryEntry, now: number): SyncPanelHistoryRow {
 	return {
 		label: HISTORY_OUTCOME_LABELS[entry.outcome],
-		when: `${new Date(entry.at).toLocaleString()} (${formatRelativeTime(entry.at, now)})`,
+		relative: formatRelativeTime(entry.at, now),
+		exact: new Date(entry.at).toLocaleString(),
+		duration: entry.durationMs === undefined ? null : formatDuration(entry.durationMs),
 		message: entry.message,
+		tone: OUTCOME_TONES[entry.outcome],
 	};
 }
 
@@ -100,9 +105,23 @@ export function formatNextSync(nextFireAt: number | null, isPaused: boolean, now
 
 export interface SyncPanelHistoryRow {
 	label: string;
-	when: string;
+	/** "3m ago" — what the row shows; the full stamp is noise at that size. */
+	relative: string;
+	/** Full stamped date, for the row's tooltip. */
+	exact: string;
+	/** Round length, formatted. Null for entries with no timing. */
+	duration: string | null;
 	message: string | null;
+	/** Drives the row's colour. A list where a failed round looks exactly like
+	 * a synced one is a list you have to read word by word. */
+	tone: "ok" | "warn" | "error";
 }
+
+const OUTCOME_TONES: Record<SyncHistoryOutcome, SyncPanelHistoryRow["tone"]> = {
+	synced: "ok",
+	"conflict-resolved": "warn",
+	error: "error",
+};
 
 export interface SyncPanelViewModel {
 	headline: string;
@@ -156,14 +175,21 @@ export function buildSyncPanelViewModel(
 		lastRound: latest === undefined
 			? null
 			: {
-				...formatHistoryRow(latest, now),
+				label: HISTORY_OUTCOME_LABELS[latest.outcome],
+				relative: formatRelativeTime(latest.at, now),
 				duration: latest.durationMs === undefined ? null : formatDuration(latest.durationMs),
 				phases: formatPhaseTimings(latest.phases),
+				message: latest.message,
 			},
 		primaryAction,
 		setupButtonText: setupState === "incomplete" ? "Continue setup" : "Run setup wizard",
 		nextSyncText: formatNextSync(nextFireAt, isPaused, now),
-		recentHistory: ordered.slice(0, MAX_PANEL_HISTORY_ENTRIES).map((entry) => formatHistoryRow(entry, now)),
-		hasMoreHistory: ordered.length > MAX_PANEL_HISTORY_ENTRIES,
+		// The header above already IS the latest round; repeating it as the
+		// first row of "recent activity" wasted a fifth of the list on the
+		// same event twice.
+		recentHistory: ordered
+			.slice(1, MAX_PANEL_HISTORY_ENTRIES + 1)
+			.map((entry) => formatHistoryRow(entry, now)),
+		hasMoreHistory: ordered.length - 1 > MAX_PANEL_HISTORY_ENTRIES,
 	};
 }

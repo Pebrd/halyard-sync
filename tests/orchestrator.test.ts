@@ -43,6 +43,8 @@ interface MockScenario {
 	/** false simulates a push that libgit2 reports as sent while the remote
 	 * never moves (the per-ref rejection its callback would have reported). */
 	pushLanded?: boolean;
+	/** What the engine reports as the cost of its change scan. */
+	refreshStats?: { read: number; kept: number; removed: number; bytesRead: number };
 }
 
 function makeEngine(scenario: MockScenario) {
@@ -103,6 +105,7 @@ function makeEngine(scenario: MockScenario) {
 				}
 			);
 		},
+		getRefreshStats: () => scenario.refreshStats ?? null,
 		push: async () => {
 			calls.push("push");
 			// A real push moves the remote branch to the local tip, and the
@@ -212,6 +215,26 @@ describe("SyncOrchestrator decision table", () => {
 		expect(orchestrator.status.state).toBe("idle");
 		expect(calls).not.toContain("fetch"); // cheap ref check skipped it
 		expect(calls).toContain("push");
+	});
+
+	it("records what the change scan cost in adapter reads", async () => {
+		// The engine reports it right after staging; the entry carries it so the
+		// panel can show bytes instead of only seconds.
+		const { orchestrator } = makeOrchestrator({
+			commitOid: "bbb",
+			remoteOid: "aaa",
+			trackingOid: "aaa",
+			localOid: "bbb",
+			aheadBehind: { state: "ahead", ahead: 1, behind: 0, approximate: false },
+			refreshStats: { read: 2, kept: 1180, removed: 1, bytesRead: 2048 },
+		});
+		orchestrator.requestSync("manual");
+		await drain(orchestrator);
+
+		const entry = orchestrator.history[orchestrator.history.length - 1];
+		expect(entry?.bytesRead).toBe(2048);
+		expect(entry?.filesRead).toBe(2);
+		expect(entry?.filesKept).toBe(1180);
 	});
 
 	it("reports an error when the push never lands on the remote", async () => {

@@ -303,7 +303,8 @@ describe("VaultMirror.refresh (incremental re-hydration)", () => {
 		const r = await mirror.refresh(adapter);
 
 		expect(reads(adapter).sort()).toEqual(["b.md", "c.md"]);
-		expect(r).toMatchObject({ read: 2, kept: 2 });
+		// b.md and c.md, three bytes each, are the only things pulled through.
+		expect(r).toMatchObject({ read: 2, kept: 2, bytesRead: 6 });
 		expect(text(mirror, "a.md")).toBe("aaa");
 		expect(text(mirror, "b.md")).toBe("BBB");
 		expect(text(mirror, "c.md")).toBe("new");

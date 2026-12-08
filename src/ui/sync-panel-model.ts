@@ -63,6 +63,18 @@ export function formatPhaseTimings(phases: readonly SyncPhaseTiming[] | undefine
 	return parts.length === 0 ? null : parts.join(" · ");
 }
 
+/** A byte count as the shortest readable form: `512 B`, `48 KB`, `1.4 MB`.
+ * One decimal only while it carries information (single digits). */
+export function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes < 0) return "—";
+	if (bytes < 1024) return `${Math.round(bytes)} B`;
+	const kb = bytes / 1024;
+	if (kb < 10) return `${kb.toFixed(1)} KB`;
+	if (kb < 1024) return `${Math.round(kb)} KB`;
+	const mb = kb / 1024;
+	return mb < 10 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
+}
+
 /** The most recent round, as the panel's header block shows it. */
 export interface SyncPanelLastRound {
 	label: string;
@@ -73,6 +85,11 @@ export interface SyncPanelLastRound {
 	duration: string | null;
 	phases: string | null;
 	message: string | null;
+	/** "940 KB" of adapter reads, when the engine reported them. */
+	bytes: string | null;
+	/** Files re-read, and files the scan could trust from the stat alone. */
+	readFiles: number | null;
+	keptFiles: number | null;
 }
 
 function formatHistoryRow(entry: SyncHistoryEntry, now: number): SyncPanelHistoryRow {
@@ -180,6 +197,9 @@ export function buildSyncPanelViewModel(
 				duration: latest.durationMs === undefined ? null : formatDuration(latest.durationMs),
 				phases: formatPhaseTimings(latest.phases),
 				message: latest.message,
+				bytes: latest.bytesRead === undefined ? null : formatBytes(latest.bytesRead),
+				readFiles: latest.filesRead ?? null,
+				keptFiles: latest.filesKept ?? null,
 			},
 		primaryAction,
 		setupButtonText: setupState === "incomplete" ? "Continue setup" : "Run setup wizard",

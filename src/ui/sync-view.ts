@@ -160,13 +160,27 @@ export class HalyardSyncView extends ItemView {
 			titleRow.createSpan({ text: model.lastRound.relative, cls: "halyard-sync-age" });
 		}
 
-		// Duration and phase breakdown on one line, under the state: a number
-		// that answers "where did the time go", not a number that shouts.
-		const meta: string[] = [];
-		if (model.lastRound?.duration != null) meta.push(model.lastRound.duration);
-		if (model.lastRound?.phases != null) meta.push(model.lastRound.phases);
-		if (meta.length > 0) {
-			header.createDiv({ text: meta.join(" · "), cls: "halyard-sync-meta" });
+		// Two lines, not one: duration + bytes answer "how much did this cost",
+		// the phase breakdown answers "where did it go". Five metrics on one
+		// line is a wall of small grey text on a phone.
+		const summary: string[] = [];
+		if (model.lastRound?.duration != null) summary.push(model.lastRound.duration);
+		if (model.lastRound?.bytes != null) summary.push(`${model.lastRound.bytes} read`);
+		if (summary.length > 0) {
+			const line = header.createDiv({ text: summary.join(" · "), cls: "halyard-sync-meta" });
+			if (model.lastRound?.readFiles != null) {
+				const files = `${model.lastRound.readFiles} file${
+					model.lastRound.readFiles === 1 ? "" : "s"
+				} re-read`;
+				const kept =
+					model.lastRound.keptFiles === null
+						? ""
+						: `, ${model.lastRound.keptFiles} trusted from their stat`;
+				line.setAttribute("title", files + kept);
+			}
+		}
+		if (model.lastRound?.phases != null) {
+			header.createDiv({ text: model.lastRound.phases, cls: "halyard-sync-meta" });
 		}
 
 		// The detail line is the status bar's tooltip: useful when it says what
